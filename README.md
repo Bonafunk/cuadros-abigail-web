@@ -1,36 +1,37 @@
-# Cuadros Abigail — catálogo conectado a Mercado Libre
+# Cuadros Abigail — tienda directa
 
-Catálogo web sencillo: Mercado Libre sigue siendo el sistema principal de publicaciones y cobros. El sitio muestra productos activos, permite ocultar productos seleccionados y envía al comprador a la publicación original de Mercado Libre.
+Tienda online de Cuadros Abigail. Las compras se realizan directamente en el sitio mediante Mercado Pago Checkout Pro. Mercado Libre se utiliza como fuente de catálogo, no como destino de compra.
 
 ## Arquitectura
-
 - Next.js en Vercel.
-- Supabase para guardar el catálogo y la preferencia `is_hidden`.
-- Mercado Libre API con OAuth.
-- Webhook `POST /api/mercadolibre/webhook` para el tópico `items`.
-- Proceso de sincronización inicial y reconciliación periódica para cubrir notificaciones perdidas.
+- Supabase/PostgreSQL para catálogo, integraciones y pedidos.
+- Mercado Libre API con OAuth para importar publicaciones activas.
+- Mercado Pago Checkout Pro para cobrar pedidos.
+- Webhook firmado de Mercado Pago para verificar el estado real de los pagos.
+- AWS S3 se incorporará para almacenar fotografías propias después de validar el flujo de importación.
 
-## Decisiones funcionales
+## Flujo de compra
+1. El comprador agrega productos al carrito.
+2. Captura sus datos y dirección de entrega.
+3. El servidor vuelve a consultar los precios y disponibilidad en Supabase; nunca confía en precios enviados por el navegador.
+4. Se registra el pedido pendiente.
+5. Se crea una preferencia de Checkout Pro con envío gratis y referencia externa del pedido.
+6. El comprador paga en Mercado Pago.
+7. El webhook verifica la firma, consulta el pago directamente con Mercado Pago y compara monto/moneda antes de actualizar el pedido.
 
-- Importar todos los productos activos del vendedor 37962663.
-- Mostrar el mismo precio y moneda devueltos por la API.
-- No procesar pagos ni pedidos en este sitio.
-- El botón de compra abre `permalink` en Mercado Libre.
-- `is_hidden` permite ocultar productos sin pausar la publicación en Mercado Libre.
-- Publicaciones pausadas/finalizadas se retiran del catálogo público, sin borrar la configuración de ocultamiento.
+## Configuración
+1. Crear el proyecto Supabase y ejecutar los archivos SQL de schema y pedidos.
+2. Configurar las variables de entorno de .env.example en Vercel.
+3. Crear la aplicación de Mercado Pago y configurar MP_ACCESS_TOKEN.
+4. Configurar Webhooks para el evento de pagos y copiar la firma secreta a MP_WEBHOOK_SECRET.
+5. Crear la aplicación de Mercado Libre Developers y completar OAuth.
+6. Ejecutar importación de prueba, revisar catálogo y validar compras de prueba antes de activar producción.
 
-## Variables necesarias
-
-Copiar `.env.example` a variables de entorno en Vercel. Los secretos solo se guardan en el servidor.
-
-## Configuración pendiente
-
-1. Crear aplicación en Mercado Libre Developers y obtener Client ID/Secret.
-2. Configurar OAuth y autorizar la cuenta vendedora.
-3. Crear proyecto Supabase y ejecutar `supabase/schema.sql`.
-4. Configurar las variables en Vercel.
-5. Publicar el endpoint webhook y suscribir el tópico `items`.
-6. Implementar el importador inicial, procesamiento asíncrono de eventos y reconciliación de `missed_feeds`.
-7. Probar altas, cambios de precio, pausas y reactivaciones antes de publicar el dominio principal.
-
-**No conectar el dominio principal ni anunciar sincronización activa hasta completar los pasos de configuración y pruebas.**
+## Seguridad y pendientes
+- Los secretos solo se utilizan en el servidor.
+- El carrito del navegador no determina precios; el servidor obtiene los importes del catálogo.
+- Los pedidos y domicilios no tienen acceso público en Supabase.
+- No marcar un pedido como pagado por el retorno del navegador: solo el webhook verificado puede hacerlo.
+- El envío se muestra como gratuito; confirmar la cobertura logística nacional antes de habilitar pagos reales.
+- Antes de producción, agregar autenticación de administrador, panel de pedidos, correos transaccionales, términos, aviso de privacidad y políticas de envío/devolución.
+- El dominio principal no debe apuntar a esta versión hasta completar pruebas integrales.
