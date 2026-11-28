@@ -16,17 +16,25 @@ export async function POST(request: NextRequest) {
   if (!secret || !accessToken || !supabaseUrl || !serviceKey) return NextResponse.json({ error: "Webhook no configurado." }, { status: 503 });
   if (!validSignature(signature, requestId, dataId, secret)) return NextResponse.json({ error: "Firma inválida." }, { status: 401 });
   try {
-    const response = await fetch("https://api.mercadopago.com/v1/payments/" + encodeURIComponent(dataId), { headers: { Authorization: "Bearer " + accessToken }, cache: "no-store" });
-    if (!response.ok) return NextResponse.json({ error: "No fue posible verificar el pago." }, { status: 502 });
-    const payment = await response.json(), orderId = String(payment.external_reference || "");
-    if (!orderId || !payment.id) return NextResponse.json({ received: true });
+    const response = await fetch("https://api.mercadopago.com/v1/orders/" + encodeURIComponent(dataId), { headers: { Authorization: "Bearer " + accessToken }, cache: "no-store" });
+    if (!response.ok) return NextResponse.json({ error: "No fue posible verificar la orden." }, { status: 502 });
+    const mpOrder = await response.json(), localOrderId = String(mpOrder.external_reference || "");
+    if (!localOrderId || !mpOrder.id) return NextResponse.json({ received: true });
     const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-    const { data: order, error } = await supabase.from("store_orders").select("id,total,currency").eq("id", orderId).single();
+    const { data: order, error } = await supabase.from("store_orders").select("id,total,currency").eq("id", localOrderId).single();
     if (error || !order) return NextResponse.json({ received: true });
-    const amountMatches = Math.abs(Number(payment.transaction_amount) - Number(order.total)) < 0.01;
-    const currencyMatches = payment.currency_id === order.currency;
-    const status = amountMatches && currencyMatches ? String(payment.status || "pending") : "review_required";
-    await supabase.from("store_orders").update({ status, mp_payment_id: String(payment.id), mp_payment_status_detail: String(payment.status_detail || ""), paid_at: status === "approved" ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq("id", orderId);
+    const amountMatches = Math.abs(Number(mpOrder.total_paid_amount) - Number(order.total)) < 0.01;
+    const currencyMatches = String(mpOrder.currency || mpOrder.currency_id || "") === order.currency;
+    const status = amountMatches && currencyMatches && mpOrder.status === "processed" ? "paid" : (!amountMatches || !currencyMatches ? "review_required" : String(mpOrder.status || "pending"));
+    const payment = mpOrder.transactions?.payments?.[0];
+    await supabase.from("store_orders").update({
+      status,
+      mp_order_id: String(mpOrder.id),
+      mp_payment_id: payment?.id ? String(payment.id) : null,
+      mp_payment_status_detail: String(mpOrder.status_detail || payment?.status_detail || ""),
+      paid_at: status === "paid" ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString()
+    }).eq("id", localOrderId);
     return NextResponse.json({ received: true });
   } catch (error) { console.error("Mercado Pago webhook error", error); return NextResponse.json({ error: "Error al procesar la notificación." }, { status: 500 }); }
 }

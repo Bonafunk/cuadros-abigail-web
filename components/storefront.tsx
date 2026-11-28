@@ -18,14 +18,15 @@ export default function Storefront({ products }: { products: Product[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todos");
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartReady, setCartReady] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ name: "", email: "", phone: "", street: "", number: "", neighborhood: "", zip: "", city: "", state: "" });
 
-  useEffect(() => { try { const saved = localStorage.getItem("cuadros-abigail-cart"); if (saved) setCart(JSON.parse(saved) as CartItem[]); } catch {} }, []);
-  useEffect(() => { localStorage.setItem("cuadros-abigail-cart", JSON.stringify(cart)); }, [cart]);
+  useEffect(() => { try { const saved = localStorage.getItem("cuadros-abigail-cart"); if (saved) setCart(JSON.parse(saved) as CartItem[]); } catch {} finally { setCartReady(true); } }, []);
+  useEffect(() => { if (cartReady) localStorage.setItem("cuadros-abigail-cart", JSON.stringify(cart)); }, [cart, cartReady]);
 
   const visibleProducts = useMemo(() => products.filter(p => p.title.toLowerCase().includes(query.toLowerCase().trim()) && matchesCategory(p, category)), [products, query, category]);
   const cartCount = cart.reduce((s, p) => s + p.quantity, 0);
